@@ -17,6 +17,7 @@
 (define-constant ERR-INVALID-DISASTER-TYPE (err u111))
 (define-constant ERR-CLAIM-VOTING-NOT-STARTED (err u112))
 (define-constant ERR-INSUFFICIENT-COMMUNITY-SUPPORT (err u113))
+(define-constant ERR-INVALID-EVIDENCE-HASH (err u114))
 
 ;; Validation Constants
 (define-constant MIN-PREMIUM u1000000) ;; 1 STX minimum premium
@@ -174,6 +175,11 @@
     (and acc (is-disaster-type-valid disaster-type))
 )
 
+(define-private (validate-evidence-hash (evidence-hash (buff 32)))
+    ;; Check that the evidence hash is not empty (all zeros)
+    (not (is-eq evidence-hash 0x0000000000000000000000000000000000000000000000000000000000000000))
+)
+
 ;; Public functions
 
 ;; Join the community by staking funds
@@ -244,6 +250,11 @@
     (let (
         (policy-data (unwrap! (map-get? insurance-policies policy-id) ERR-POLICY-NOT-FOUND))
         (claim-id (var-get next-claim-id))
+        ;; Validate evidence hash to address the security warning
+        (validated-evidence-hash (begin 
+            (asserts! (validate-evidence-hash evidence-hash) ERR-INVALID-EVIDENCE-HASH)
+            evidence-hash
+        ))
     )
         ;; Validation
         (asserts! (is-eq (get holder policy-data) tx-sender) ERR-NOT-AUTHORIZED)
@@ -252,13 +263,13 @@
         (asserts! (> damage-amount u0) ERR-INVALID-AMOUNT)
         (asserts! (<= damage-amount (get coverage-amount policy-data)) ERR-INVALID-AMOUNT)
         
-        ;; Create claim
+        ;; Create claim with validated evidence hash
         (map-set insurance-claims claim-id {
             policy-id: policy-id,
             claimant: tx-sender,
             disaster-type: disaster-type,
             damage-amount: damage-amount,
-            evidence-hash: evidence-hash,
+            evidence-hash: validated-evidence-hash,
             claim-block: stacks-block-height,
             voting-end-block: (+ stacks-block-height VOTING-PERIOD),
             status: claim-pending,
